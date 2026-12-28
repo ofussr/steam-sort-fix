@@ -1,0 +1,103 @@
+name: Build desktop packages
+
+"on":
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "Optional source tag or commit SHA (default: selected branch)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.label }} ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows
+            runner: windows-2025
+            arch: x64
+            target: x86_64-pc-windows-msvc
+          - label: Windows
+            runner: windows-11-arm
+            arch: arm64
+            target: aarch64-pc-windows-msvc
+          - label: Linux
+            runner: ubuntu-24.04
+            arch: x64
+            target: x86_64-unknown-linux-gnu
+          - label: Linux
+            runner: ubuntu-24.04-arm
+            arch: arm64
+            target: aarch64-unknown-linux-gnu
+          - label: macOS
+            runner: macos-15-intel
+            arch: x64
+            target: x86_64-apple-darwin
+          - label: macOS
+            runner: macos-15
+            arch: arm64
+            target: aarch64-apple-darwin
+    env:
+      TARGET: ${{ matrix.target }}
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - name: Check out sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_ref || github.sha }}
+          persist-credentials: false
+
+      - name: Set up Python for fixtures and packaging
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          architecture: ${{ matrix.arch }}
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y build-essential pkg-config libfontconfig-dev libxkbcommon-x11-0 libx11-6
+
+      - name: Set up stable Rust
+        shell: bash
+        run: |
+          if ! command -v rustup >/dev/null; then
+            filename=rustup-init
+            if [[ "$RUNNER_OS" == Windows ]]; then filename=rustup-init.exe; fi
+            curl --fail --silent --show-error --location --retry 3 "https://static.rust-lang.org/rustup/dist/$TARGET/$filename" -o "$filename"
+            chmod +x "$filename"
+            "./$filename" -y --no-modify-path --profile minimal --default-toolchain none
+            export PATH="$HOME/.cargo/bin:$PATH"
+            python -c 'import os,pathlib; print(pathlib.Path.home()/".cargo"/"bin",file=open(os.environ["GITHUB_PATH"],"a",encoding="utf8"))'
+          fi
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy --target "$TARGET"
+          rustup override set stable
+          rustc -vV
+
+      - name: Format, lint and run tests on the target
+        shell: bash
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --release --locked --target "$TARGET" --all-targets -- -D warnings
+          cargo test --release --locked --target "$TARGET"
+
+      - name: Build and verify desktop archive
+        id: package
+        run: python tools/package_desktop.py --target "${{ matrix.target }}"
+
+      - name: Store verified archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ steps.package.outputs.archive }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 14

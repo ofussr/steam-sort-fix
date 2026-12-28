@@ -1,0 +1,13 @@
+/target
+
+/.cargo/local/
+/.cargo/config.toml
+__pycache__/
+/dist/
+/SampleSteam/
+.DS_Store
+Thumbs.db
+*.pyc
+sort-backup-*/
+cloud-storage-*.json
+appinfo*.vdf

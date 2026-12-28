@@ -1,0 +1,217 @@
+import { Button, CheckBox, ComboBox, LineEdit, ListView, Palette, AboutSlint } from "std-widgets.slint";
+
+export struct Item {
+    id: string, kind: string, original: string, proposed: string,
+    selected: bool, review: bool, locked: bool
+}
+
+component Cell inherits Text {
+    font-size: 14px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+component Heading inherits Cell {
+    callback sort();
+    font-weight: 600;
+    font-size: 13px;
+    touch := TouchArea { mouse-cursor: pointer; clicked => {root.sort()} }
+}
+component Mark inherits Rectangle {
+    width: 38px; height: 38px; border-radius: 10px;
+    background: #137566;
+    for n in 3 : Rectangle {
+        x: 9px; y: 11px + n*7px; width: 20px - n*5px;
+        height: 3px; border-radius: 2px; background: white;
+    }
+}
+
+export component App inherits Window {
+    in property <bool> demo;
+    title: demo ? "Steam Sort Fix • Demo" : "Steam Sort Fix";
+    preferred-width: 1110px; preferred-height: 740px;
+    min-width: 960px; min-height: 640px;
+    default-font-size: 14px;
+    private property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    private property <color> surface: dark ? #24282d : #ffffff;
+    private property <color> soft: dark ? #30363d : #e8eef2;
+    private property <color> muted: dark ? #b6c3cf : #50616f;
+    private property <color> accent: dark ? #79e1c9 : #096c5e;
+    private property <color> amber: dark ? #ffcb76 : #924d00;
+    background: dark ? #191d21 : #f3f6f8;
+
+    in-out property <bool> ru;
+    in-out property <string> folder;
+    in property <[string]> accounts;
+    in-out property <int> account-index;
+    in property <[Item]> rows;
+    in property <string> status;
+    in property <string> stats;
+    in property <int> total;
+    in property <int> selected;
+    in property <bool> busy;
+    in property <bool> scanned;
+    in-out property <int> page;
+    in-out property <string> query;
+    in-out property <int> category;
+    in property <int> order;
+    callback discover();
+    callback clear();
+    callback forget();
+    callback scan();
+    callback filter();
+    callback sort(int);
+    callback toggle(int);
+    callback bulk(bool);
+    callback prepare();
+    callback commit(bool);
+    in-out property <bool> hide-skipped;
+    callback language(bool);
+    callback quit();
+    private property <bool> ready: !busy && page==0;
+
+    MenuBar {
+        Menu {
+            title: root.ru ? "Файл" : "File";
+            MenuItem {title: root.ru ? "Найти аккаунты" : "Find accounts"; enabled: root.ready; activated => {root.discover();}}
+            MenuItem {title: root.ru ? "Сканировать библиотеку" : "Scan library"; enabled: root.ready && root.accounts.length>0; activated => {root.scan();}}
+            MenuItem {title: root.ru ? "Применить выбранные…" : "Apply selected…"; enabled: root.ready && root.selected>0; activated => {root.prepare();}}
+            MenuSeparator {}
+            MenuItem {title: root.ru ? "Выход" : "Exit"; enabled: !root.busy; activated => {root.quit();}}
+        }
+        Menu {
+            title: root.ru ? "Правка" : "Edit";
+            Menu {
+                title: root.ru ? "Язык" : "Language";
+                enabled: root.ready;
+                MenuItem {title: root.ru ? "English" : "✓  English"; activated => {root.language(false);}}
+                MenuItem {title: root.ru ? "✓  Русский" : "Русский"; activated => {root.language(true);}}
+            }
+            MenuSeparator {}
+            MenuItem {title: root.ru ? "Выбрать видимые" : "Select visible"; enabled: root.ready && root.rows.length>0; activated => {root.bulk(true);}}
+            MenuItem {title: root.ru ? "Снять выбор с видимых" : "Clear visible"; enabled: root.ready && root.rows.length>0; activated => {root.bulk(false);}}
+            MenuItem {title: root.ru ? "Сбросить фильтры" : "Reset filters"; enabled: root.ready;
+                activated => {root.query="";root.category=0;root.hide-skipped=false;root.filter();}}
+        }
+        Menu {
+            title: root.ru ? "Справка" : "Help";
+            MenuItem {title: root.ru ? "О программе" : "About Steam Sort Fix"; enabled: root.ready; activated => {root.page=1;}}
+        }
+    }
+
+    function arrow(i:int)->string {return order==i ? " ↑" : order == -i ? " ↓" : "";}
+    VerticalLayout {
+        padding: 22px; spacing: 14px;
+        HorizontalLayout {
+            height: 40px; spacing: 10px;
+            Mark {}
+            Cell {text: demo ? "Steam Sort Fix   /   Demo" : "Steam Sort Fix"; font-size: 23px; font-weight: 700;}
+            Rectangle {horizontal-stretch: 1;}
+            if page==0 : Cell {text: stats; color: muted; horizontal-alignment: right;}
+        }
+        if page==0 : VerticalLayout {
+            spacing: 12px;
+            Rectangle {
+                background: surface; border-radius: 12px; height: 106px;
+                VerticalLayout {
+                    padding: 14px; spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Cell {text: ru ? "Папка Steam" : "Steam folder"; color: muted; width: 104px;}
+                        LineEdit {read-only: root.demo; text <=> root.folder; placeholder-text: ru ? "Путь к Steam" : "Path to Steam"; enabled: !busy;
+                            edited => {root.account-index=0;root.forget();} accepted => {root.discover();}}
+                        Button {text: ru ? "Найти аккаунты" : "Find accounts"; enabled: !busy; clicked => {root.discover();}}
+                        ComboBox {model: root.accounts; current-index <=> root.account-index; enabled: !busy && accounts.length>0; width: 168px;
+                            selected => {root.clear();}}
+                        Button {text: ru ? "Сканировать" : "Scan library"; primary: true; enabled: !busy && accounts.length>0; clicked => {root.scan();}}
+                    }
+                    Cell {color: muted; font-size: 13px; text: ru ? "Проверяется локальный кэш. Он может содержать старые записи и не включать часть библиотеки." : "Only the local cache is scanned. It may include old entries or miss titles in your library.";}
+                }
+            }
+            HorizontalLayout {
+                height: 36px; spacing: 10px;
+                LineEdit {text <=> root.query; placeholder-text: ru ? "Название или AppID" : "Search by title or AppID"; edited => {root.filter();}}
+                ComboBox {width: 192px; current-index <=> root.category;
+                    model: ru ? ["Все категории","Игры","Демоверсии","Программы","Саундтреки","Инструменты"] : ["All categories","Games","Demos","Applications","Soundtracks","Tools"];
+                    selected => {root.filter();}}
+                CheckBox {text: ru ? "Скрыть пропущенные" : "Hide skipped"; checked <=> root.hide-skipped;
+                    enabled: !busy; toggled => {root.filter();}}
+                Button {text: ru ? "Выбрать видимые" : "Select visible"; enabled: !busy && rows.length>0; clicked => {root.bulk(true);}}
+                Button {text: ru ? "Снять видимые" : "Clear visible"; enabled: !busy && rows.length>0; clicked => {root.bulk(false);}}
+            }
+            Rectangle {
+                vertical-stretch: 1; background: surface; border-radius: 10px; clip: true;
+                VerticalLayout {
+                    Rectangle {
+                        height: 40px; background: soft;
+                        HorizontalLayout {
+                            padding-left: 14px; padding-right: 22px; spacing: 10px;
+                            Heading {width: 40px; text:"✓"+root.arrow(1); sort => {root.sort(1);}}
+                            Heading {width: 88px; text:"AppID"+root.arrow(2); sort => {root.sort(2);}}
+                            Heading {width: 110px; text:(ru?"Тип":"Type")+root.arrow(3); sort => {root.sort(3);}}
+                            Heading {min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; text:(ru?"Название":"Title")+root.arrow(4); sort => {root.sort(4);}}
+                            Heading {min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; text:(ru?"Для сортировки":"Sort title")+root.arrow(5); sort => {root.sort(5);}}
+                            Heading {width: 146px; text:(ru?"Состояние":"Status")+root.arrow(6); sort => {root.sort(6);}}
+                        }
+                    }
+                    ListView {
+                        for row[i] in root.rows: Rectangle {
+                            height: 42px; width: 100%;
+                            background: row.review && !row.locked ? (dark ? #403425 : #fff6e5) : transparent;
+                            Rectangle {y: parent.height - 1px; height: 1px; background: root.soft;}
+                            HorizontalLayout {
+                                padding-left: 14px; padding-right: 22px; spacing: 10px;
+                                Rectangle {width: 40px;
+                                    CheckBox {checked: row.selected; enabled: !busy && !row.locked; toggled => {root.toggle(i);}}
+                                }
+                                Cell {width: 88px; color: muted; text: row.id;}
+                                Cell {width: 110px; color: muted; text: row.kind;}
+                                Cell {min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; text: row.original;}
+                                Cell {min-width: 0px; preferred-width: 0px; horizontal-stretch: 1; text: row.proposed; color: row.locked?muted:accent; font-weight: 600;}
+                                Cell {width: 146px; color: row.locked ? muted : row.review && !row.selected ? amber : accent;
+                                    text: row.locked ? (ru?"Уже задано":"Custom • skipped") :
+                                        row.review ? (row.selected ? (ru?"Подтверждено":"Confirmed") : (ru?"Проверить":"Review one by one")) :
+                                        (row.selected ? (ru?"Выбрано":"Selected") : (ru?"Пропуск":"Skipped"));}
+                            }
+                        }
+                    }
+                }
+                if rows.length==0: VerticalLayout {
+                    alignment: center; spacing: 10px; padding-top: 35px;
+                    Cell {horizontal-alignment: center; font-size: 19px; font-weight: 600;
+                        text: busy ? (ru?"Обработка…":"Working…") : scanned ? (ru?"Нет совпадений":"No matches") : (ru?"Сканирование библиотеки":"Library scan");}
+                    Cell {horizontal-alignment: center; color: muted;
+                        text: scanned ? (ru?"Проверьте фильтры и строку поиска":"Check the filters and search field") : (ru?"Укажите папку Steam, выберите аккаунт и нажмите «Сканировать»":"Enter a Steam folder, select an account and click Scan library");}
+                }
+            }
+            Text {text: status; wrap: word-wrap; overflow: elide; height: 42px; color: muted; font-size: 13px;}
+            HorizontalLayout {
+                height: 40px; spacing: 16px;
+                Cell {font-weight: 600; text: (ru?"Выбрано всего  ":"Total selected  ")+selected+" / "+total;}
+                Cell {horizontal-stretch: 1; color: muted; text: ru?"Жёлтые строки подтверждайте по одной":"Select amber rows individually to confirm.";}
+                Button {primary: true; text: ru?"Применить выбранные":"Apply selected"; enabled: !busy && selected>0; clicked => {root.prepare();}}
+            }
+        }
+        if page!=0 : Rectangle {
+            background: surface; border-radius: 12px;
+            VerticalLayout {
+                padding: 36px; spacing: 20px; alignment: center; horizontal-stretch: 1;
+                Cell {font-size: 24px; font-weight: 700; text: page==1?"Steam Sort Fix   0.1.1":(ru?"Подтвердите изменения":"Confirm changes");}
+                if page==1 : VerticalLayout {
+                    spacing: 12px;
+                    Cell {text: ru?"Независимая утилита. Не связана с Valve.":"Independent utility. Not affiliated with Valve.";}
+                    Cell {text: "MIT   ·   Rust   ·   serde_json   ·   tempfile   ·   anyhow";}
+                    AboutSlint {height: 128px; width: 300px;}
+                }
+                if page==2 : VerticalLayout {
+                    spacing: 12px;
+                    Cell {text: (ru?"Аккаунт ":"Account ")+accounts[account-index]+(ru?"   •   Изменений ":"   •   Changes ")+selected;}
+                    Text {wrap: word-wrap; text: (ru?"Будут записаны все выбранные строки, включая скрытые фильтрами. Закройте Steam. Резервная копия сохранена в\n":"All selected rows will be applied, including hidden rows. Keep Steam closed. Backup saved in\n")+status;}
+                }
+                HorizontalLayout {alignment: start; spacing: 12px;
+                    Button {text: page==1?(ru?"Назад":"Back"):(ru?"Отмена":"Cancel"); clicked => {if page==2 {root.commit(false);} page=0;}}
+                    if page==2: Button {primary: true; text: ru?"Записать изменения":"Write changes"; clicked => {page=0;root.commit(true);}}
+                }
+            }
+        }
+    }
+}

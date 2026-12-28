@@ -109,7 +109,8 @@ fn stale_and_invalid() {
     let stage = || s.prepare(&[1].into(), &Default::default());
     let prep = stage().unwrap();
     fs::write(&file, "[5]").unwrap();
-    assert!(prep.commit().is_err());
+    let error = prep.commit().unwrap_err();
+    assert!(error.to_string().contains("Files changed"), "{error}");
     assert!(stage().is_err());
     assert!(scan(root, "101").is_err());
     fs::remove_file(&file).unwrap();

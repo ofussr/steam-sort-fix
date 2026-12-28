@@ -115,6 +115,19 @@ pub(crate) fn closed() -> Result<()> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn writer_guard_is_scoped_to_one_directory() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let first = super::writer_guard(a.path()).unwrap();
+        let _other = super::writer_guard(b.path()).unwrap();
+        let alias = a.path().canonicalize().unwrap();
+        let error = super::writer_guard(&alias).unwrap_err();
+        assert!(error.to_string().contains("Another writer is active"));
+        drop(first);
+        let _again = super::writer_guard(&alias).unwrap();
+    }
+
+    #[test]
     fn macos_client_names_and_unavailable_process_list() {
         use super::check_macos_processes as check;
         for process in [

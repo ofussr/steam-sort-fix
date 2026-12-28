@@ -2,10 +2,12 @@
 use anyhow::{Result, ensure};
 use std::{
     ffi::OsString,
+    fs::OpenOptions,
     io,
     os::windows::{
         ffi::OsStringExt,
-        io::{FromRawHandle, OwnedHandle},
+        fs::OpenOptionsExt,
+        io::{AsRawHandle, FromRawHandle, OwnedHandle},
     },
     path::{Path, PathBuf},
     ptr::{null, null_mut},
@@ -14,6 +16,10 @@ use windows_sys::{
     Win32::{
         Foundation::{
             ERROR_ALREADY_EXISTS, ERROR_NO_MORE_FILES, GetLastError, INVALID_HANDLE_VALUE,
+            SetLastError,
+        },
+        Storage::FileSystem::{
+            BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, GetFileInformationByHandle,
         },
         System::{
             Diagnostics::ToolHelp::{
@@ -107,17 +113,37 @@ pub(crate) fn closed() -> Result<()> {
         }
     }
 }
-pub(crate) fn writer_guard(_: &Path) -> Result<OwnedHandle> {
-    // The named object exists only while a writer holds a handle. No lock file
-    // is left in Steam's data directory. Serialize all writers in this session.
-    // SAFETY: default security descriptor and a static NUL-terminated name.
-    let raw = unsafe { CreateMutexW(null(), 0, w!("Local\\SteamSortFix.Writer.v1")) };
-    if raw.is_null() {
+
+pub(crate) fn writer_guard(root: &Path) -> Result<OwnedHandle> {
+    // Identify the cloudstorage directory itself. Path aliases must share
+    // a lock, while different accounts and test fixtures can write in parallel.
+    let dir = OpenOptions::new()
+        .access_mode(0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(root)?;
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: dir owns a live handle and info is a writable output buffer.
+    if unsafe { GetFileInformationByHandle(dir.as_raw_handle(), &mut info) } == 0 {
         return Err(io::Error::last_os_error().into());
     }
-    let exists = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+    let name = format!(
+        "Local\\SteamSortFix.Writer.v2.{:08x}.{:08x}{:08x}",
+        info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow
+    );
+    let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
+
+    // Keep the named object alive until the commit (including rollback) ends.
+    // SAFETY: wide is NUL-terminated and remains valid throughout CreateMutexW.
+    let (raw, status) = unsafe {
+        SetLastError(0);
+        let raw = CreateMutexW(null(), 0, wide.as_ptr());
+        (raw, GetLastError())
+    };
+    if raw.is_null() {
+        return Err(io::Error::from_raw_os_error(status as i32).into());
+    }
     // SAFETY: CreateMutexW returned a non-null, newly owned handle.
     let guard = unsafe { OwnedHandle::from_raw_handle(raw) };
-    ensure!(!exists, "Another writer is active");
+    ensure!(status != ERROR_ALREADY_EXISTS, "Another writer is active");
     Ok(guard)
 }

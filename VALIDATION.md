@@ -1,12 +1,17 @@
 # Validation
 
+## Manual check on Windows
+
+A user tested Steam Sort Fix on a real Steam library under Windows. The scan matched all cached IDs to metadata. The preview showed proposed sort titles and flagged existing custom titles as skipped. This check covered scanning and preview. Steam Cloud synchronization remains unconfirmed.
+
 ## Local evidence for the 0.1.1 source tree
 
-The Debian 13 x86-64 release test run passed eight Rust tests. These exercise generated records and simulated process names. No Steam account is needed.
+The Debian 13 x86-64 release test run passed nine Rust tests. These exercise generated records and simulated process names. No Steam account is needed.
 
 | Check | Coverage |
 | --- | --- |
 | Prefix handling and parity fixtures | All 15 articles, case, spacing, empty results, five supported categories, unsupported DLC, appinfo 39–42 |
+| Writer isolation | Allow two different directories, reject a second writer to the same directory, then allow it after release |
 | Account isolation | Apply to 101, preserve 202, retain collections and unknown fields, skip existing titles on rescan |
 | Recovery | Byte comparison, stale previews, missing or malformed input, failed second replacement and backup restore |
 | Scale | Generated cache with 20,000 IDs |
@@ -34,4 +39,4 @@ The workflow passed actionlint. Cargo resolved the locked dependencies for all s
 
 ## Outstanding checks
 
-The six GitHub-hosted jobs have not been executed. Windows MSVC, both macOS targets and the ARM64 Linux build still require native runs. Passing a console check does not establish GUI behavior or Steam synchronization. For each platform record OS version, CPU, launch, menu state, scan counts, process guard, write verification and restoration against the sample. See [the guide](USER_GUIDE.md).
+In the [initial desktop build](https://github.com/ofussr/steam-sort-fix/actions/runs/52337021360), Linux x64, Linux ARM64 and Windows x64 passed. The macOS jobs were cancelled. Windows ARM64 stopped during parallel tests before packaging. The directory-scoped lock requires a fresh native Windows run. Passing a console check does not establish GUI behavior or Steam synchronization. For each platform record OS version, CPU, launch, menu state, scan counts, process guard, write verification and restoration against the sample. See [the guide](USER_GUIDE.md).

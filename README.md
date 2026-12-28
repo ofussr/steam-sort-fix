@@ -6,7 +6,7 @@
 
 Unofficial desktop utility for the local Steam library. It sets a custom sort title in Steam's local namespace 3 for cached games, demos, apps, music and tools. For example, **The Long Road** sorts under **Long Road** and retains its displayed title. Existing nonempty sort titles are protected. No Steam credentials or network access are required.
 
-This experimental build uses undocumented formats. It has been tested with synthetic data only. Steam can sync, reject or overwrite edits. The cache may omit owned apps and include old ones. Review the entire selection before writing.
+Library scanning and the sort preview have been tested on Windows with a real Steam library. This experimental build uses undocumented formats. Steam can sync, reject or overwrite edits. The cache may omit owned apps and include old ones. Review the entire selection before writing.
 
 ## Build and try a disposable library on Linux
 
